@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>음성 메일 에이전트 가이드 (클린 아키텍처 · 단계별 흐름)</title>
+<style>
+:root{
+  --bg:#f5f6f8; --surface:#ffffff; --surface-2:#f1f3f6; --text:#181a1f; --muted:#5f6672;
+  --border:#e2e6ed; --accent:#2563eb; --accent-soft:#eff4ff; --ok:#15803d; --ok-soft:#e8f8ee;
+  --warn:#b45309; --warn-soft:#fef3e2; --code-bg:#161922; --code-text:#e8ecf5;
+  --hl-bg:#fff566; --hl-text:#1a1a00; --hl-border:#e6cc00;
+  --hl-block-bg:#fffce3; --hl-code-bg:rgba(255, 245, 102, 0.25); --hl-code-border:#ffe838;
+  --shadow:0 4px 20px rgba(15, 23, 42, 0.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --surface:#191c24; --surface-2:#222632; --text:#eef0f4; --muted:#9aa3b2;
+    --border:#2d3343; --accent:#60a5fa; --accent-soft:#1b2840; --ok:#4ade80; --ok-soft:#132b1d;
+    --warn:#fbbf24; --warn-soft:#332512; --code-bg:#0c0e14; --code-text:#e8ecf5;
+    --hl-bg:#d4ff33; --hl-text:#111400; --hl-border:#b8e600;
+    --hl-block-bg:rgba(212, 255, 51, 0.12); --hl-code-bg:rgba(212, 255, 51, 0.20); --hl-code-border:#d4ff33;
+    --shadow:0 4px 24px rgba(0, 0, 0, 0.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111318; --surface:#191c24; --surface-2:#222632; --text:#eef0f4; --muted:#9aa3b2;
+  --border:#2d3343; --accent:#60a5fa; --accent-soft:#1b2840; --ok:#4ade80; --ok-soft:#132b1d;
+  --warn:#fbbf24; --warn-soft:#332512; --code-bg:#0c0e14; --code-text:#e8ecf5;
+  --hl-bg:#d4ff33; --hl-text:#111400; --hl-border:#b8e600;
+  --hl-block-bg:rgba(212, 255, 51, 0.12); --hl-code-bg:rgba(212, 255, 51, 0.20); --hl-code-border:#d4ff33;
+  --shadow:0 4px 24px rgba(0, 0, 0, 0.35);
+}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  line-height:1.78; font-size:16px;
+}
+a{color:var(--accent); text-underline-offset:3px}
+
+/* 상단 고정 바 */
+.topbar{
+  position:sticky; top:0; z-index:40;
+  background:var(--surface); border-bottom:1px solid var(--border);
+  backdrop-filter:blur(8px);
+}
+.topbar-inner{
+  max-width:940px; margin:0 auto; padding:12px 20px;
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+}
+.brand{display:flex; align-items:center; gap:10px; min-width:0}
+.brand-title{font-weight:800; font-size:15.5px; letter-spacing:-0.01em; white-space:nowrap}
+.progress-pill{
+  display:inline-flex; align-items:center; gap:8px;
+  background:var(--surface-2); border:1px solid var(--border);
+  padding:4px 10px; border-radius:99px; font-size:12.5px; color:var(--muted);
+}
+.mini-bar{width:64px; height:6px; background:var(--border); border-radius:99px; overflow:hidden}
+.mini-bar>span{display:block; height:100%; width:0; background:var(--ok); transition:width .3s}
+
+.controls{display:flex; align-items:center; gap:8px}
+.seg{
+  display:inline-flex; background:var(--surface-2); border:1px solid var(--border);
+  border-radius:8px; padding:2px;
+}
+.seg button{
+  border:0; background:transparent; color:var(--muted); font-size:12.5px; font-weight:600;
+  padding:5px 10px; border-radius:6px; cursor:pointer; transition:all .15s;
+}
+.seg button.active{background:var(--surface); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.icon-btn{
+  border:1px solid var(--border); background:var(--surface); color:var(--text);
+  border-radius:8px; padding:6px 11px; font-size:12.5px; font-weight:600; cursor:pointer;
+}
+.icon-btn:hover{background:var(--surface-2)}
+
+/* 스텝퍼 (흐름 바) */
+.stepper-wrap{background:var(--surface); border-bottom:1px solid var(--border)}
+.stepper{
+  max-width:940px; margin:0 auto; padding:10px 20px;
+  display:flex; align-items:center; gap:6px; overflow-x:auto; scrollbar-width:thin;
+}
+.step-tab{
+  flex:none; display:inline-flex; align-items:center; gap:6px;
+  border:1px solid var(--border); background:var(--surface); color:var(--muted);
+  padding:7px 12px; border-radius:99px; font-size:13px; font-weight:600;
+  cursor:pointer; transition:all .15s; white-space:nowrap;
+}
+.step-tab:hover{border-color:var(--accent); color:var(--text)}
+.step-tab.active{background:var(--accent); border-color:var(--accent); color:#fff}
+.step-tab.done:not(.active){background:var(--ok-soft); border-color:var(--ok); color:var(--ok)}
+.step-tab .badge{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:18px; height:18px; border-radius:50%; font-size:11px; font-weight:700;
+  background:var(--surface-2); color:var(--muted);
+}
+.step-tab.active .badge{background:rgba(255,255,255,.22); color:#fff}
+.step-tab.done:not(.active) .badge{background:var(--ok); color:#fff}
+
+/* 메인 컨테이너 */
+.container{max-width:860px; margin:0 auto; padding:24px 20px 80px}
+
+.legend-bar{
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+  background:var(--hl-block-bg); border:1px solid var(--hl-border);
+  border-radius:10px; padding:10px 14px; margin-bottom:20px; font-size:13.5px;
+}
+.legend-bar .left{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.legend-bar .hint-key{font-size:12px; color:var(--muted)}
+
+/* 단계 섹션 카드 */
+section.step-panel{
+  background:var(--surface); border:1px solid var(--border); border-radius:16px;
+  padding:30px 32px; margin-bottom:24px; box-shadow:var(--shadow);
+}
+body.mode-flow section.step-panel{display:none}
+body.mode-flow section.step-panel.active{display:block; animation:fadeIn .18s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.step-head{border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:22px}
+.step-tag{
+  display:inline-block; font-size:12px; font-weight:700; letter-spacing:.03em;
+  color:var(--accent); background:var(--accent-soft); padding:3px 11px; border-radius:99px; margin-bottom:8px;
+}
+section.step-panel h2{margin:0 0 8px; font-size:24px; line-height:1.35; letter-spacing:-0.015em}
+.goal{margin:0; color:var(--muted); font-size:15.5px}
+
+/* 서브 단계 카드 */
+.subcard{
+  border:1px solid var(--border); background:var(--bg);
+  border-radius:12px; padding:20px 22px; margin:18px 0;
+}
+.subcard h3{
+  margin:0 0 10px; font-size:17.5px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.sub-num{
+  display:inline-flex; align-items:center; justify-content:center;
+  font-size:12px; font-weight:700; color:var(--accent); background:var(--accent-soft);
+  padding:2px 8px; border-radius:6px;
+}
+.path-pill{
+  font-family:"JetBrains Mono","Consolas",monospace; font-size:12px; font-weight:600;
+  color:var(--muted); background:var(--surface); border:1px solid var(--border);
+  padding:2px 8px; border-radius:6px;
+}
+.io-bar{
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+  font-size:13.5px; background:var(--surface); border:1px solid var(--border);
+  border-radius:8px; padding:8px 12px; margin:0 0 12px;
+}
+.io-label{font-weight:700; color:var(--accent)}
+.io-arrow{color:var(--muted); font-weight:700}
+
+/* 시각적 워크플로우 다이어그램 */
+.flow-diagram{
+  display:flex; flex-direction:column; align-items:center; gap:0;
+  background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:20px 16px; margin:14px 0;
+}
+.flow-node{
+  width:100%; max-width:560px; background:var(--surface); border:1.5px solid var(--border);
+  border-radius:10px; padding:11px 16px; text-align:left;
+  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+}
+.flow-node.start-end{
+  max-width:290px; justify-content:center; text-align:center;
+  background:var(--surface-2); font-weight:700; font-size:13.5px; padding:7px 14px; border-radius:99px;
+}
+.flow-node.accent{border-color:var(--accent); background:var(--accent-soft)}
+.flow-node .fn-name{font-family:"JetBrains Mono","Consolas",monospace; font-weight:700; font-size:14px; color:var(--accent)}
+.flow-node .fn-desc{font-size:13.5px; color:var(--muted)}
+.flow-arrow{font-size:16px; color:var(--muted); line-height:1.2; padding:3px 0; font-weight:700}
+.flow-loop{
+  width:100%; max-width:560px; border:1.5px dashed var(--warn); background:var(--warn-soft);
+  border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; align-items:center; gap:8px;
+}
+.flow-loop-tag{font-size:12px; font-weight:700; color:var(--warn); align-self:flex-start}
+.flow-branch{width:100%; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px}
+.branch-box{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:9px 12px}
+.branch-box.retry{border-color:var(--warn)}
+.branch-box.pass{border-color:var(--ok)}
+.branch-box b{display:block; margin-bottom:2px}
+
+/* 일반 요소 */
+p{margin:0 0 10px}
+ul,ol{margin:6px 0 12px; padding-left:22px}
+li{margin:4px 0}
+pre{
+  background:var(--code-bg); color:var(--code-text);
+  padding:15px 16px; border-radius:10px; overflow-x:auto;
+  font-family:"JetBrains Mono","Consolas",monospace; font-size:13.5px; line-height:1.6;
+  position:relative; margin:12px 0;
+}
+code{font-family:"JetBrains Mono","Consolas",monospace; font-size:.9em}
+:not(pre)>code{background:var(--surface-2); padding:2px 6px; border-radius:5px}
+.copy{
+  position:absolute; top:8px; right:8px; font-size:12px;
+  background:#2d3345; color:#dce3f0; border:0; border-radius:6px; padding:4px 10px; cursor:pointer;
+}
+.copy:hover{background:#3d455c}
+
+.callout{border-left:4px solid var(--accent); background:var(--accent-soft); padding:12px 16px; border-radius:8px; margin:14px 0; font-size:15px}
+.callout.warn{border-color:var(--warn); background:var(--warn-soft)}
+.callout.ok{border-color:var(--ok); background:var(--ok-soft)}
+.callout strong:first-child{display:block; margin-bottom:3px}
+
+/* 형광 수정 강조 */
+.hl{background:var(--hl-bg); color:var(--hl-text); padding:1px 6px; border-radius:4px; box-decoration-break:clone; -webkit-box-decoration-break:clone}
+.hl code{background:rgba(0,0,0,.09); color:var(--hl-text)}
+.hl-block{border-left:4px solid var(--hl-border); background:var(--hl-block-bg); padding:12px 16px; border-radius:8px; margin:14px 0; font-size:15px}
+.hl-block strong:first-child{display:block; margin-bottom:3px}
+.hl-code{display:inline-block; background:var(--hl-code-bg); border-left:3px solid var(--hl-code-border); padding:0 6px; margin-left:-9px; border-radius:2px}
+
+table{width:100%; border-collapse:collapse; font-size:14.5px; margin:12px 0; display:block; overflow-x:auto}
+th,td{border-bottom:1px solid var(--border); padding:10px 12px; text-align:left; vertical-align:top}
+th{background:var(--surface-2); white-space:nowrap; font-weight:700}
+
+details{border:1px solid var(--border); border-radius:10px; padding:10px 15px; margin:12px 0; background:var(--surface)}
+details.hl-details{border-color:var(--hl-border); background:var(--hl-block-bg)}
+details summary{cursor:pointer; font-weight:700; font-size:14.5px}
+
+/* 완료 체크 박스 */
+.check-box{
+  margin-top:24px; padding:18px 20px; border-radius:12px;
+  background:var(--ok-soft); border:1px solid var(--ok);
+}
+.check-head{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  font-size:14px; font-weight:800; color:var(--ok); margin-bottom:8px;
+}
+.check{list-style:none; padding:0; margin:0}
+.check li{display:flex; gap:10px; align-items:flex-start; padding:6px 0; margin:0}
+.check input{margin-top:5px; width:18px; height:18px; accent-color:var(--ok); flex:none; cursor:pointer}
+.check label{cursor:pointer}
+.check input:checked + label{color:var(--muted); text-decoration:line-through}
+
+/* 단계 하단 이전/다음 내비게이션 */
+.step-nav{
+  display:flex; justify-content:space-between; align-items:center; gap:12px;
+  margin-top:24px; padding-top:18px; border-top:1px solid var(--border);
+}
+body.mode-all .step-nav{display:none}
+.nav-btn{
+  display:inline-flex; align-items:center; gap:6px;
+  padding:10px 18px; border-radius:10px; font-size:14.5px; font-weight:700;
+  cursor:pointer; border:1px solid var(--border); background:var(--surface-2); color:var(--text);
+  transition:all .15s;
+}
+.nav-btn:hover{border-color:var(--accent)}
+.nav-btn.primary{background:var(--accent); border-color:var(--accent); color:#fff}
+.nav-btn.primary:hover{filter:brightness(1.06)}
+.nav-btn:disabled{opacity:.35; cursor:not-allowed}
+
+@media (max-width:680px){
+  section.step-panel{padding:20px 16px}
+  .subcard{padding:16px 14px}
+  .flow-branch{grid-template-columns:1fr}
+  .topbar-inner{padding:10px 14px}
+  .container{padding:16px 12px 60px}
+}
+</style>
+</head>
+<body class="mode-flow">
+
+<!-- 상단 고정 바 -->
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-title">음성 메일 에이전트 가이드</span>
+      <span class="progress-pill">
+        <span>진행률 <b id="pct">0%</b></span>
+        <span class="mini-bar"><span id="barfill"></span></span>
+      </span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="보기 방식">
+        <button type="button" id="btnFlow" class="active">단계별 흐름</button>
+        <button type="button" id="btnAll">전체 보기</button>
+      </div>
+      <button type="button" class="icon-btn" id="themeBtn">테마 전환</button>
+    </div>
+  </div>
+</div>
+
+<!-- 가로 흐름 스텝퍼 -->
+<div class="stepper-wrap">
+  <nav class="stepper" id="stepper" aria-label="단계 이동">
+    <button type="button" class="step-tab active" data-target="overview"><span class="badge">0</span>전체 그림</button>
+    <button type="button" class="step-tab" data-target="s0"><span class="badge">1</span>Step 0 준비</button>
+    <button type="button" class="step-tab" data-target="s1"><span class="badge">2</span>Step 1 shared·domain</button>
+    <button type="button" class="step-tab" data-target="s2"><span class="badge">3</span>Step 2 노드 5개</button>
+    <button type="button" class="step-tab" data-target="s3"><span class="badge">4</span>Step 3 그래프·엔진</button>
+    <button type="button" class="step-tab" data-target="s4"><span class="badge">5</span>Step 4 API·wiring</button>
+    <button type="button" class="step-tab" data-target="s5"><span class="badge">6</span>Step 5 통합 테스트</button>
+    <button type="button" class="step-tab" data-target="trouble"><span class="badge">?</span>문제 해결</button>
+  </nav>
+</div>
+
+<main class="container">
+  <div class="legend-bar">
+    <div class="left">
+      <span class="hl">형광 강조</span>
+      <span>원본 <code>guide.html</code> 대비 <b>클린 아키텍처(shared · voicemail · wiring)</b> 및 검토 보완 내용이 반영된 부분입니다.</span>
+    </div>
+    <span class="hint-key">팁: 상단 탭 또는 하단 버튼으로 한 단계씩 진행하세요</span>
+  </div>
+
+  <!-- ============ OVERVIEW ============ -->
+  <section id="overview" class="step-panel active">
+    <div class="step-head">
+      <span class="step-tag">전체 그림</span>
+      <h2>무엇을 어떤 구조로 만드나요?</h2>
+      <p class="goal">음성 메모 → 수신자·용건·기한 추출 → 주소록 자동 동기화 → 품질 검수·재작성 루프 → 발송(로그 기록).<br>실행 상태는 PostgreSQL에 저장하며, <span class="hl"><code>shared</code> / <code>voicemail</code>(도메인·인프라·응용·표현) / <code>wiring</code></span> 클린 아키텍처로 계층을 분리합니다.</p>
+    </div>
+
+    <div class="flow-diagram" aria-label="워크플로우 아키텍처">
+      <div class="flow-node start-end">START</div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-node">
+        <span class="fn-name">1. process_audio</span>
+        <span class="fn-desc">음성 → 전사문, 수신자, 제목, 본문, 기한 추출 (LLM)</span>
+      </div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-node">
+        <span class="fn-name">2. sync_contacts</span>
+        <span class="fn-desc">기존 주소록 매칭 / 신규 연락처 자동 등록 (파이썬 로직)</span>
+      </div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-loop">
+        <span class="flow-loop-tag">자가 검증 루프 (Self-Correction · 최대 2회)</span>
+        <div class="flow-node accent">
+          <span class="fn-name">3. critique_draft</span>
+          <span class="fn-desc">격식·명확성·기한 기준 1~5점 채점 + 피드백 (LLM)</span>
+        </div>
+        <div class="flow-branch">
+          <div class="branch-box retry">
+            <b>점수 ≤ 3 이고 반복 &lt; 2</b>
+            <code>4. refine_draft</code>에서 보완(<code>iteration_count += 1</code>) 후 다시 채점
+          </div>
+          <div class="branch-box pass">
+            <b>점수 ≥ 4 또는 반복 ≥ 2</b>
+            검증 통과 → 메일 발송 단계로 이동
+          </div>
+        </div>
+      </div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-node">
+        <span class="fn-name">5. send_email</span>
+        <span class="fn-desc">최종 메일 로거 출력 + 발송 완료 상태 기록</span>
+      </div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-node start-end">END (AsyncPostgresSaver 스냅샷 저장)</div>
+    </div>
+
+    <div class="subcard">
+      <h3>프로젝트 폴더 구조 <span class="hl">클린 아키텍처 반영</span></h3>
+      <p>현재 <code>pyproject.toml</code>이 <code>uv_build</code>(<code>src/my_agent_practice/</code>) 패키지 구조이므로 <code>src/my_agent_practice/</code> 아래에 계층을 배치합니다.</p>
+<pre>my-agent-practice/
+├── .env
+├── .gitignore
+├── docker-compose.yml                         # Step 1-1  PostgreSQL 17
+├── pyproject.toml
+├── samples/                                   # Step 0-5  테스트용 음성 파일
+└── src/
+    └── my_agent_practice/
+<span class="hl-code">        ├── shared/                            # [공통 계층]</span>
+<span class="hl-code">        │   ├── core/</span>
+<span class="hl-code">        │   │   ├── config.py                  # 전역 Settings (LLM, DB, Logging)</span>
+<span class="hl-code">        │   │   ├── logger.py                  # 로거 설정 (force=True)</span>
+<span class="hl-code">        │   │   ├── schemas.py                 # 표준 APIResponse[T] 스키마</span>
+<span class="hl-code">        │   │   ├── exceptions.py              # SharedException 계층 구조</span>
+<span class="hl-code">        │   │   └── exception_handlers.py      # FastAPI 전역 예외 처리기</span>
+<span class="hl-code">        │   └── infra/</span>
+<span class="hl-code">        │       ├── database.py                # AsyncConnectionPool &amp; AsyncPostgresSaver 팩토리</span>
+<span class="hl-code">        │       └── llm.py                     # init_chat_model (Gemini Audio-in) 팩토리</span>
+<span class="hl-code">        ├── voicemail/                         # [도메인 계층]</span>
+<span class="hl-code">        │   ├── domain/</span>
+<span class="hl-code">        │   │   ├── service/</span>
+<span class="hl-code">        │   │   │   └── workflow_service.py    # VoiceMailWorkflowService Protocol (Port)</span>
+<span class="hl-code">        │   │   ├── enums.py                   # ContactAction 등 도메인 Enum</span>
+<span class="hl-code">        │   │   ├── entities.py                # AudioExtraction, CritiqueResult 등 VO</span>
+<span class="hl-code">        │   │   ├── contacts.py                # 초기 주소록 상수 &amp; 기본 이메일 규칙</span>
+<span class="hl-code">        │   │   └── state.py                   # VoiceMailState (TypedDict)</span>
+<span class="hl-code">        │   ├── infrastructure/</span>
+<span class="hl-code">        │   │   └── langgraph/</span>
+<span class="hl-code">        │   │       ├── prompts.py             # 추출 / 검수 / 보완 프롬프트</span>
+<span class="hl-code">        │   │       ├── nodes.py               # 5개 노드 (process_audio ~ send_email)</span>
+<span class="hl-code">        │   │       ├── workflow.py            # StateGraph 조립 &amp; 조건부 엣지</span>
+<span class="hl-code">        │   │       └── engine.py              # VoiceMailWorkflowEngine (Protocol 구현체)</span>
+<span class="hl-code">        │   ├── application/</span>
+<span class="hl-code">        │   │   └── service.py                 # VoiceMailApplicationService (순수 유스케이스)</span>
+<span class="hl-code">        │   └── presentation/</span>
+<span class="hl-code">        │       ├── routers/</span>
+<span class="hl-code">        │       │   ├── v1/router.py           # REST API (/v1/voice-mail/...)</span>
+<span class="hl-code">        │       │   └── ui_router.py           # Jinja2 화면 (GET /, POST /ui/process)</span>
+<span class="hl-code">        │       ├── templates/index.html       # Jinja2 템플릿</span>
+<span class="hl-code">        │       ├── dependencies.py            # FastAPI Depends 플레이스홀더 (NotImplementedError)</span>
+<span class="hl-code">        │       └── schemas.py                 # ProcessRequest, ProcessResponse, HistoryResponse</span>
+<span class="hl-code">        ├── wiring/                            # [의존성 역전(DIP) 조립 계층]</span>
+<span class="hl-code">        │   ├── init.py                        # 전역 인프라 수명주기 초기화</span>
+<span class="hl-code">        │   └── voicemail.py                   # dependency_overrides 주입 컨테이너</span>
+<span class="hl-code">        ├── main.py                            # FastAPI 메인 엔트리포인트 &amp; Lifespan</span>
+<span class="hl-code">        └── run.py                             # Windows용 SelectorEventLoop 서버 실행</span></pre>
+    </div>
+
+    <div class="subcard">
+      <h3>계층별 역할 한눈에 보기 <span class="hl">신규</span></h3>
+      <table>
+        <tr><th>계층</th><th>역할</th><th>의존 방향</th></tr>
+        <tr><td><code>shared/core</code></td><td>환경설정, 로거, 표준 응답, 커스텀 예외</td><td>외부 의존 없음</td></tr>
+        <tr><td><code>shared/infra</code></td><td>PostgreSQL 풀·체크포인터, Gemini LLM 팩토리</td><td><code>shared/core</code>만 참조</td></tr>
+        <tr><td><code>voicemail/domain</code></td><td>State, Enum, VO, 주소록 규칙, 워크플로우 Protocol(Port)</td><td>인프라·FastAPI 비종속</td></tr>
+        <tr><td><code>voicemail/infrastructure</code></td><td>LangGraph 노드·그래프·실행 엔진(Adapter)</td><td><code>domain</code> + <code>shared/infra</code></td></tr>
+        <tr><td><code>voicemail/application</code></td><td>유스케이스 조합 (경로 검증, Protocol 호출)</td><td><code>domain</code>만 참조 (인프라 제로)</td></tr>
+        <tr><td><code>voicemail/presentation</code></td><td>FastAPI 라우터, Jinja2 화면, DTO, Depends 플레이스홀더</td><td><code>application</code> + <code>shared/core</code></td></tr>
+        <tr><td><code>wiring</code></td><td>실제 구현체 생성 후 <code>dependency_overrides</code>로 주입</td><td>모든 계층을 조립</td></tr>
+      </table>
+    </div>
+
+    <div class="callout warn"><strong>스펙에서 먼저 정리할 점</strong>
+    원문 기술 스택 표에는 "OpenAI Multimodal"이라고 되어 있지만 Step 2 본문에는 Gemini를 쓰라고 되어 있습니다. 이 가이드는 <b>Gemini</b>를 기준으로 하며 <code>init_chat_model(..., model_provider="google_genai")</code>로 호출합니다. 또한 이 프로젝트에는 RAG/벡터 검색이 없으므로 <b>임베딩 모델은 필요하지 않습니다</b>.</div>
+  </section>
+
+  <!-- ============ STEP 0 ============ -->
+  <section id="s0" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 0</span>
+      <h2>개발 환경 준비</h2>
+      <p class="goal">도구, API 키, 의존성, <code>.env</code>, 테스트용 음성 파일을 준비합니다.</p>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">0-1</span> 필요한 도구 확인</h3>
+      <table>
+        <tr><th>도구</th><th>확인 명령</th><th>비고</th></tr>
+        <tr><td>uv</td><td><code>uv --version</code></td><td>패키지·가상환경 관리</td></tr>
+        <tr><td>Python 3.13</td><td><code>uv run python --version</code></td><td><code>.python-version</code>에 지정됨</td></tr>
+        <tr><td>Docker Desktop</td><td><code>docker info</code></td><td>PostgreSQL 실행용 (앱 실행 필요)</td></tr>
+      </table>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">0-2</span> Gemini API 키 발급</h3>
+      <ol>
+        <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>에 로그인해 API 키를 발급합니다.</li>
+        <li>AI Studio 모델 목록에서 오디오 입력을 지원하는 Flash 모델의 정확한 ID를 확인합니다(스펙상 <code>gemini-3.6-flash</code>).</li>
+        <li><span class="hl">키 형식 참고: 일반 AI Studio 키는 <code>AIza...</code>로 시작합니다. 만약 <code>AQ....</code> 형식(Vertex AI Express 키)을 사용 중이고 인증 오류가 난다면 <code>.env</code>에 <code>GOOGLE_GENAI_USE_VERTEXAI=true</code>를 추가하세요.</span></li>
+      </ol>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">0-3</span> 의존성 설치</h3>
+      <div class="hl-block"><strong>참고 (PowerShell 호환 &amp; 현재 환경)</strong>
+      현재 <code>pyproject.toml</code>에는 아래 패키지가 <span class="hl">이미 모두 설치</span>되어 있습니다. 새로 설치할 때는 Windows PowerShell에서도 그대로 실행되는 한 줄 명령을 사용하세요.</div>
+<pre><span class="hl-code">uv add langgraph langchain langchain-core langchain-google-genai langgraph-checkpoint-postgres "psycopg[binary,pool]" fastapi "uvicorn[standard]" jinja2 python-multipart python-dotenv</span></pre>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">0-4</span> 환경변수 파일 (<code>.env</code>) <span class="hl">현재 설정 반영</span></h3>
+      <p>프로젝트 루트에 <code>.env</code>를 두고 <code>.gitignore</code>에 <code>.env</code>가 등록되어 있는지 확인합니다.</p>
+<pre><span class="hl-code">GEMINI_API_KEY=발급받은-키</span>
+<span class="hl-code">LLM_PROVIDER=google_genai</span>
+<span class="hl-code">LLM_MODEL=gemini-3.6-flash</span>
+<span class="hl-code">REASONING_EFFORT=low</span>
+<span class="hl-code">DATABASE_URL=postgresql://postgres:postgres@localhost:5432/voicetoemail</span>
+<span class="hl-code">LOGGING_MODE=debug</span>
+<span class="hl-code">LOGGER_NAME=voicetoemail-api</span></pre>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">0-5</span> 테스트용 음성 녹음 (3개 권장)</h3>
+      <p>스마트폰이나 Windows 녹음기로 녹음해 <code>samples/</code>에 넣습니다.</p>
+      <table>
+        <tr><th>파일</th><th>예시 멘트</th><th>시험할 것</th></tr>
+        <tr><td><code>known.m4a</code></td><td>"김민수 팀장님께 다음 주 금요일까지 3분기 보고서 검토 부탁드린다고 메일 보내줘."</td><td>주소록 매칭 (<code>matched</code>)</td></tr>
+        <tr><td><code>new_contact.m4a</code></td><td>"새로 오신 박지현 님, 이메일은 jihyun.park@partner.com이야. 미팅 자료 공유 요청해 줘."</td><td>신규 자동 등록 (<code>registered</code>), 기한 누락</td></tr>
+        <tr><td><code>casual.m4a</code></td><td>"이영희한테 그거 빨리 좀 보내라고 해."</td><td>낮은 점수 → 재작성 루프</td></tr>
+      </table>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 0 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c0a"><label for="c0a"><code>uv run python -c "import langgraph, langchain_google_genai"</code>이 오류 없이 실행된다</label></li>
+        <li><input type="checkbox" id="c0b"><label for="c0b"><code>.env</code>가 있고 <code>.gitignore</code>에 등록되어 있다</label></li>
+        <li><input type="checkbox" id="c0c"><label for="c0c">짧은 텍스트 호출로 API 키와 모델명이 동작하는 것을 확인했다</label></li>
+        <li><input type="checkbox" id="c0d"><label for="c0d"><code>samples/</code>에 음성 파일이 1개 이상 있다</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ STEP 1 ============ -->
+  <section id="s1" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 1</span>
+      <h2>인프라 · <code>shared</code> · <code>voicemail/domain</code> 구축</h2>
+      <p class="goal">PostgreSQL 컨테이너를 띄우고, 전역 공통 계층(<code>shared/core</code>, <code>shared/infra</code>)과 도메인 모델(<code>voicemail/domain</code>)을 먼저 확정합니다.</p>
+    </div>
+
+    <div class="subcard" id="s1-1">
+      <h3><span class="sub-num">1-1</span> PostgreSQL 띄우기 (Docker) <span class="path-pill">docker-compose.yml</span></h3>
+      <p><span class="hl"><code>.env</code>의 <code>DATABASE_URL</code>(<code>postgres:postgres</code> / <code>voicetoemail</code>)과 일치하도록</span> 컨테이너를 구성합니다.</p>
+<pre>services:
+  postgres:
+    image: postgres:17
+    container_name: voicemail-postgres
+    environment:
+<span class="hl-code">      POSTGRES_USER: postgres</span>
+<span class="hl-code">      POSTGRES_PASSWORD: postgres</span>
+<span class="hl-code">      POSTGRES_DB: voicetoemail</span>
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:</pre>
+<pre>docker compose up -d
+<span class="hl-code">docker exec -it voicemail-postgres psql -U postgres -d voicetoemail -c "select version();"</span></pre>
+      <div class="callout"><strong>참고</strong>
+      체크포인트 테이블(<code>checkpoints</code>, <code>checkpoint_writes</code> 등)은 직접 만들지 않습니다. Step 4의 <code>wiring/init.py</code>에서 <code>await checkpointer.setup()</code>을 호출하면 자동 생성됩니다.</div>
+    </div>
+
+    <div class="subcard" id="s1-2">
+      <h3><span class="sub-num">1-2</span> 공통 코어 계층 구축 <span class="path-pill">shared/core/</span> <span class="hl">아키텍처 반영</span></h3>
+      <table>
+        <tr><th>파일</th><th>구현 내용</th></tr>
+        <tr><td><code>config.py</code></td><td><code>Settings</code> 클래스(<code>API_KEY</code>, <code>LLM_PROVIDER</code>, <code>LLM_MODEL</code>, <code>REASONING_EFFORT</code>, <code>DATABASE_URL</code>, <code>LOGGING_MODE</code>, <code>LOGGER_NAME</code>) + <code>settings = Settings()</code></td></tr>
+        <tr><td><code>logger.py</code></td><td><code>logging.basicConfig(..., force=True)</code> 및 <code>get_logger(name)</code> 헬퍼</td></tr>
+        <tr><td><code>schemas.py</code></td><td>제네릭 표준 응답 래퍼 <code>APIResponse[T]</code> (<code>success</code>, <code>data</code>, <code>message</code>)</td></tr>
+        <tr><td><code>exceptions.py</code></td><td><code>SharedException</code> 베이스 + <code>NotFoundError</code>(404), <code>BadRequestError</code>(400), <code>WorkflowExecutionError</code>(500) 등</td></tr>
+        <tr><td><code>exception_handlers.py</code></td><td><code>SharedException</code> 및 일반 예외를 <code>APIResponse</code> JSON으로 변환하는 FastAPI 핸들러 등록 함수</td></tr>
+      </table>
+      <details class="hl-details"><summary>힌트: <code>shared/core/schemas.py</code> &amp; <code>exceptions.py</code> 뼈대</summary>
+<pre>from typing import Generic, TypeVar
+from pydantic import BaseModel
+
+T = TypeVar("T")
+
+class APIResponse(BaseModel, Generic[T]):
+    success: bool = True
+    data: T | None = None
+    message: str = "ok"
+
+class SharedException(Exception):
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code</pre>
+      </details>
+    </div>
+
+    <div class="subcard" id="s1-3">
+      <h3><span class="sub-num">1-3</span> 공통 인프라 계층 구축 <span class="path-pill">shared/infra/</span> <span class="hl">아키텍처 반영</span></h3>
+      <ul>
+        <li><code>llm.py</code>: <code>settings</code>를 읽어 <code>init_chat_model</code>로 멀티모달 챗 모델을 반환하는 팩토리(<code>create_chat_model()</code>).</li>
+        <li><code>database.py</code>: <code>AsyncConnectionPool</code>과 <code>AsyncPostgresSaver</code>를 생성·관리하는 비동기 컨텍스트 매니저/팩토리.</li>
+      </ul>
+      <details class="hl-details"><summary>힌트: <code>llm.py</code> &amp; <code>database.py</code> 뼈대</summary>
+<pre># shared/infra/llm.py
+from langchain.chat_models import init_chat_model
+from my_agent_practice.shared.core.config import settings
+
+def create_chat_model():
+    return init_chat_model(
+        model=settings.LLM_MODEL,
+        model_provider=settings.LLM_PROVIDER,
+        api_key=settings.API_KEY,
+        reasoning_effort=settings.REASONING_EFFORT,
+    )</pre>
+<pre># shared/infra/database.py
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from my_agent_practice.shared.core.config import settings
+
+def create_db_pool() -&gt; AsyncConnectionPool:
+    return AsyncConnectionPool(
+        conninfo=settings.DATABASE_URL,
+        max_size=10,
+        open=False,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+    )
+
+async def create_checkpointer(pool: AsyncConnectionPool) -&gt; AsyncPostgresSaver:
+    checkpointer = AsyncPostgresSaver(pool)
+    await checkpointer.setup()
+    return checkpointer</pre>
+      </details>
+    </div>
+
+    <div class="subcard" id="s1-4">
+      <h3><span class="sub-num">1-4</span> 도메인 계층 설계 <span class="path-pill">voicemail/domain/</span> <span class="hl">아키텍처 반영</span></h3>
+      <p>이 계층에는 LangGraph 실행 코드나 FastAPI를 import하지 않고, <b>순수 데이터 모델·규칙·인터페이스(Protocol)</b>만 둡니다.</p>
+      <table>
+        <tr><th>파일</th><th>내용</th></tr>
+        <tr><td><code>enums.py</code></td><td><code>ContactAction</code> (<code>MATCHED</code>, <code>REGISTERED</code>, <code>UPDATED</code>, <code>DEFAULT_RULE</code>)</td></tr>
+        <tr><td><code>entities.py</code></td><td>LLM 구조화 출력 및 도메인 VO: <code>AudioExtraction</code>, <code>CritiqueResult</code>, <code>RefinedDraft</code></td></tr>
+        <tr><td><code>contacts.py</code></td><td>초기 주소록 상수(<code>DEFAULT_CONTACTS</code>) + 이름 정규화/기본 이메일 규칙 함수</td></tr>
+        <tr><td><code>state.py</code></td><td><code>VoiceMailState(TypedDict)</code> — 그래프 전체 공유 상태</td></tr>
+        <tr><td><code>service/workflow_service.py</code></td><td><code>VoiceMailWorkflowService(Protocol)</code> — <code>process(audio_path, thread_id)</code>, <code>get_history(thread_id)</code> 추상 계약</td></tr>
+      </table>
+
+      <details><summary><code>VoiceMailState</code> 필드 표 &amp; TypedDict 힌트</summary>
+        <table>
+          <tr><th>필드</th><th>타입</th><th>누가 쓰나</th><th>설명</th></tr>
+          <tr><td><code>audio_path</code></td><td>str</td><td>입력</td><td>음성 파일 경로</td></tr>
+          <tr><td><code>transcript</code></td><td>str</td><td>process_audio</td><td>전사 원문</td></tr>
+          <tr><td><code>recipient_name</code></td><td>str</td><td>process_audio</td><td>수신자 이름</td></tr>
+          <tr><td><code>mentioned_email</code></td><td>str | None</td><td>process_audio</td><td>음성에서 직접 언급한 이메일</td></tr>
+          <tr><td><code>recipient_email</code></td><td>str</td><td>sync_contacts</td><td>최종 바인딩된 이메일</td></tr>
+          <tr><td><code>subject</code> / <code>body</code></td><td>str</td><td>process_audio, refine_draft</td><td>메일 제목 / 본문</td></tr>
+          <tr><td><code>deadline</code></td><td>str | None</td><td>process_audio</td><td>언급된 마감 기한</td></tr>
+          <tr><td><code>contacts</code></td><td>dict[str, str]</td><td>sync_contacts</td><td>이름 → 이메일 주소록</td></tr>
+          <tr><td><code>contact_action</code></td><td>str</td><td>sync_contacts</td><td>matched / registered / updated / default_rule</td></tr>
+          <tr><td><code>quality_score</code></td><td>int</td><td>critique_draft</td><td>1~5점</td></tr>
+          <tr><td><code>feedback</code></td><td>str</td><td>critique_draft</td><td>개선 피드백</td></tr>
+          <tr><td><code>iteration_count</code></td><td>int</td><td>refine_draft</td><td>보완 횟수 (초기값 0)</td></tr>
+          <tr><td><code>send_status</code></td><td>str</td><td>send_email</td><td>발송 완료 메시지</td></tr>
+        </table>
+<pre>from typing import NotRequired, TypedDict
+
+class VoiceMailState(TypedDict):
+    audio_path: str
+    transcript: NotRequired[str]
+    # ... 위 표의 나머지 필드를 NotRequired로 정의
+    iteration_count: NotRequired[int]</pre>
+      </details>
+
+      <div class="callout"><strong>설계 포인트: 주소록(<code>contacts</code>) 범위</strong>
+      주소록을 <b>State 안의 dict</b>로 두면 history API에서 "갱신된 주소록"을 바로 조회할 수 있습니다. 초기값은 <code>voicemail/domain/contacts.py</code> 상수를 쓰고, 노드에서는 기존 dict를 복사·수정한 뒤 새 dict 전체를 반환하세요.<br>
+      <span class="hl">보완 참고: State 안의 주소록은 같은 <code>thread_id</code> 안에서는 유지되지만, 서로 다른 <code>thread_id</code> 간에는 공유되지 않습니다. 스레드 간 공유가 필요하면 Step 5 확장처럼 별도 Postgres 테이블로 분리하세요.</span></div>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 1 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c1a"><label for="c1a"><code>docker compose ps</code>에서 postgres 컨테이너가 running이고 <code>voicetoemail</code> DB에 접속된다</label></li>
+        <li><input type="checkbox" id="c1b"><label for="c1b"><code>shared/core/</code>(config, logger, schemas, exceptions)와 <code>shared/infra/</code>(database, llm)가 import된다</label></li>
+        <li><input type="checkbox" id="c1c"><label for="c1c"><code>voicemail/domain/</code>에 <code>VoiceMailState</code>, VO, <code>contacts.py</code>, <code>VoiceMailWorkflowService</code> Protocol을 정의했다</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ STEP 2 ============ -->
+  <section id="s2" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 2</span>
+      <h2>에이전트 노드 5개 구현</h2>
+      <p class="goal"><span class="hl"><code>voicemail/infrastructure/langgraph/prompts.py</code>와 <code>nodes.py</code></span>에 5개 노드를 작성하고, 그래프 없이 단독 실행으로 먼저 검증합니다.</p>
+    </div>
+
+    <div class="callout"><strong>노드 설계 팁 (DIP / 테스트 용이성)</strong>
+    노드 함수는 <code>async def</code>로 작성하고 <code>await model.ainvoke(...)</code>를 사용합니다. <span class="hl"><code>llm</code> 인스턴스를 전역으로 고정하지 않고 팩토리/클로저로 주입하거나 <code>create_chat_model()</code>로 받게 두면</span> <code>wiring</code> 계층에서 모델을 한 번만 만들어 넘기기 깔끔합니다.</div>
+
+    <div class="subcard" id="s2-1">
+      <h3><span class="sub-num">2-1</span> <code>process_audio</code> — 오디오 분석 &amp; 엔티티 추출 <span class="path-pill">langgraph/nodes.py</span></h3>
+      <div class="io-bar">
+        <span class="io-label">입력</span> <code>audio_path</code>
+        <span class="io-arrow">→</span>
+        <span class="io-label">출력</span> <code>transcript</code>, <code>recipient_name</code>, <code>mentioned_email</code>, <code>subject</code>, <code>body</code>, <code>deadline</code>, <code>iteration_count(0)</code>
+      </div>
+      <ol>
+        <li><code>voicemail/domain/entities.py</code>의 <code>AudioExtraction</code> Pydantic 모델을 사용합니다(각 필드에 <code>Field(description=...)</code> 작성).</li>
+        <li>음성 파일을 바이트로 읽어 base64 인코딩하고 <code>mimetypes.guess_type</code>으로 MIME 타입을 결정합니다.</li>
+        <li><code>prompts.py</code>의 <code>EXTRACTION_PROMPT</code>와 오디오 블록을 담은 <code>HumanMessage</code>를 만들어 <code>model.with_structured_output(AudioExtraction)</code>로 호출합니다.</li>
+      </ol>
+      <details><summary>힌트: 오디오를 모델에 넣는 메시지 형식</summary>
+<pre>import base64
+from langchain_core.messages import HumanMessage
+
+audio_b64 = base64.b64encode(open(path, "rb").read()).decode()
+
+message = HumanMessage(content=[
+    {"type": "text", "text": EXTRACTION_PROMPT},
+    {
+        "type": "file",
+        "source_type": "base64",
+<span class="hl-code">        "mime_type": "audio/mp4",   # .m4a → audio/mp4, .mp3 → audio/mpeg(또는 audio/mp3), .wav → audio/wav</span>
+        "data": audio_b64,
+    },
+])</pre>
+      </details>
+      <details><summary>힌트: <code>prompts.py</code> 추출 프롬프트에 넣을 내용</summary>
+        <ul>
+          <li>전사 원문은 요약하지 말고 그대로 적게 한다.</li>
+          <li>수신자 이름은 호칭(팀장님, 님)을 뺀 순수 이름만.</li>
+          <li>음성에 이메일 주소가 있으면 복원 ("골뱅이" → @, "닷" → .).</li>
+          <li>제목과 본문은 한국어 비즈니스 메일 형식(인사, 용건, 기한, 맺음말).</li>
+          <li>기한이 언급되지 않으면 <code>deadline</code>은 <code>null</code>.</li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="subcard" id="s2-2">
+      <h3><span class="sub-num">2-2</span> <code>sync_contacts</code> — 주소록 자동 동기화 <span class="path-pill">langgraph/nodes.py</span></h3>
+      <div class="io-bar">
+        <span class="io-label">입력</span> <code>recipient_name</code>, <code>mentioned_email</code>, <code>contacts</code>
+        <span class="io-arrow">→</span>
+        <span class="io-label">출력</span> <code>recipient_email</code>, <code>contacts</code>, <code>contact_action</code>
+      </div>
+      <p>LLM 없이 <code>voicemail/domain/contacts.py</code>의 규칙과 <code>ContactAction</code> Enum만 사용하는 순수 파이썬 노드입니다.</p>
+<pre>contacts = dict(state.get("contacts") or DEFAULT_CONTACTS)
+if 음성에서 이메일을 언급했다:
+    contacts[이름] = 언급된 이메일          → action = "registered" 또는 "updated"
+<span class="hl-code">    이메일 = 언급된 이메일</span>
+elif 이름이 contacts에 있다:
+    이메일 = contacts[이름]                 → action = "matched"
+else:
+    이메일 = 기본 규칙으로 생성 후 등록       → action = "default_rule"
+return {"recipient_email": 이메일, "contacts": contacts, "contact_action": action}</pre>
+      <ul>
+        <li>이름 비교 전에 공백 제거 등 정규화를 <code>domain/contacts.py</code> 함수로 빼 두면 단위 테스트가 쉬워집니다.</li>
+      </ul>
+    </div>
+
+    <div class="subcard" id="s2-3">
+      <h3><span class="sub-num">2-3</span> <code>critique_draft</code> — 품질 검수 (Critic) <span class="path-pill">langgraph/nodes.py</span></h3>
+      <div class="io-bar">
+        <span class="io-label">입력</span> <code>subject</code>, <code>body</code>, <code>deadline</code><span class="hl">, <code>transcript</code>(권장)</span>
+        <span class="io-arrow">→</span>
+        <span class="io-label">출력</span> <code>quality_score</code>(1~5), <code>feedback</code>
+      </div>
+      <ol>
+        <li><code>domain/entities.py</code>의 <code>CritiqueResult</code>에서 점수 범위를 <code>Field(ge=1, le=5)</code>로 강제합니다.</li>
+        <li>채점 기준: <b>공손한 어조 / 마감 일정 명시 / 간결하고 명확한 요청</b> (예: 기한 누락 시 최대 3점).</li>
+        <li><span class="hl"><code>transcript</code>도 함께 전달하면 음성 원문의 용건·기한이 초안에서 빠지거나 왜곡되지 않았는지까지 검수할 수 있습니다.</span></li>
+      </ol>
+    </div>
+
+    <div class="subcard" id="s2-4">
+      <h3><span class="sub-num">2-4</span> <code>refine_draft</code> — 초안 보완 <span class="path-pill">langgraph/nodes.py</span></h3>
+      <div class="io-bar">
+        <span class="io-label">입력</span> <code>subject</code>, <code>body</code>, <code>feedback</code>, <code>transcript</code>, <code>iteration_count</code>
+        <span class="io-arrow">→</span>
+        <span class="io-label">출력</span> <code>subject</code>, <code>body</code>, <code>iteration_count</code>
+      </div>
+      <ul>
+        <li>현재 제목·본문, 피드백, <b>전사 원문</b>을 함께 주어 없는 사실을 지어내지 않게 합니다.</li>
+        <li>음성에 기한이 없었다면 임의 날짜를 만들지 말고 "회신 가능한 일정을 알려 달라"처럼 보완하게 지시합니다.</li>
+        <li>반환값에 <code>"iteration_count": state.get("iteration_count", 0) + 1</code>을 반드시 포함합니다.</li>
+      </ul>
+    </div>
+
+    <div class="subcard" id="s2-5">
+      <h3><span class="sub-num">2-5</span> <code>send_email</code> — 발송 (로거 기록) <span class="path-pill">langgraph/nodes.py</span></h3>
+      <div class="io-bar">
+        <span class="io-label">입력</span> <code>recipient_name</code>, <code>recipient_email</code>, <code>subject</code>, <code>body</code>, <code>quality_score</code>, <code>iteration_count</code>
+        <span class="io-arrow">→</span>
+        <span class="io-label">출력</span> <code>send_status</code>
+      </div>
+      <ul>
+        <li><span class="hl"><code>shared/core/logger.py</code>의 로거(<code>logger.info(...)</code>)로</span> 수신자, 이메일, 제목, 본문, 최종 점수, 반복 횟수를 깔끔하게 남깁니다.</li>
+        <li><code>send_status</code>에 발송 완료 시각과 상태(반복 한도 도달 여부 포함)를 기록해 반환합니다.</li>
+      </ul>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 2 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c2a"><label for="c2a"><code>process_audio</code>가 샘플 음성에서 수신자·제목·본문을 뽑아낸다</label></li>
+        <li><input type="checkbox" id="c2b"><label for="c2b"><code>sync_contacts</code>가 matched / registered / default_rule 세 경우 모두 동작한다</label></li>
+        <li><input type="checkbox" id="c2c"><label for="c2c"><code>critique_draft</code>가 성의 없는 초안에는 낮은 점수, 좋은 초안에는 4점 이상을 준다</label></li>
+        <li><input type="checkbox" id="c2d"><label for="c2d"><code>refine_draft</code>가 <code>iteration_count</code>를 1 올린다</label></li>
+        <li><input type="checkbox" id="c2e"><label for="c2e"><code>send_email</code>이 로거에 메일을 출력하고 <code>send_status</code>를 반환한다</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ STEP 3 ============ -->
+  <section id="s3" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 3</span>
+      <h2>그래프 조립 · 조건부 루프 · 실행 엔진</h2>
+      <p class="goal"><span class="hl"><code>voicemail/infrastructure/langgraph/workflow.py</code>와 <code>engine.py</code></span>를 구현해 LangGraph 실행 책임을 인프라 계층에 캡슐화합니다.</p>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">3-1</span> 라우팅 함수 &amp; StateGraph 조립 <span class="path-pill">langgraph/workflow.py</span></h3>
+      <p>규칙: <code>quality_score &gt;= 4</code> <b>또는</b> <code>iteration_count &gt;= 2</code>이면 <code>"send_email"</code>, 아니면 <code>"refine_draft"</code>.</p>
+<pre>def route_after_critique(state: VoiceMailState) -&gt; str:
+    if state.get("quality_score", 0) &gt;= 4 or state.get("iteration_count", 0) &gt;= 2:
+        return "send_email"
+    return "refine_draft"</pre>
+      <details><summary>힌트: <code>build_voicemail_graph()</code> 조립</summary>
+<pre>from langgraph.graph import StateGraph, START, END
+
+def build_voicemail_graph(nodes):
+    builder = StateGraph(VoiceMailState)
+    builder.add_node("process_audio", nodes.process_audio)
+    builder.add_node("sync_contacts", nodes.sync_contacts)
+    builder.add_node("critique_draft", nodes.critique_draft)
+    builder.add_node("refine_draft", nodes.refine_draft)
+    builder.add_node("send_email", nodes.send_email)
+
+    builder.add_edge(START, "process_audio")
+    builder.add_edge("process_audio", "sync_contacts")
+    builder.add_edge("sync_contacts", "critique_draft")
+    builder.add_conditional_edges(
+        "critique_draft",
+        route_after_critique,
+        {"send_email": "send_email", "refine_draft": "refine_draft"},
+    )
+    builder.add_edge("refine_draft", "critique_draft")   # Self-Correction 루프
+    builder.add_edge("send_email", END)
+    return builder</pre>
+      </details>
+      <div class="callout"><strong>먼저 단위 테스트</strong>
+      라우팅 함수에 dict만 넣어 4가지 경계값을 확인하세요: (5, 0)→send / (2, 0)→refine / (2, 2)→send / (3, 1)→refine.</div>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">3-2</span> 메모리 체크포인터로 먼저 돌려 보기</h3>
+      <p>Postgres를 붙이기 전에 <code>InMemorySaver</code>로 전체 흐름과 루프 동작을 먼저 확인합니다.</p>
+<pre>from langgraph.checkpoint.memory import InMemorySaver
+
+graph = build_voicemail_graph(nodes).compile(checkpointer=InMemorySaver())
+config = {"configurable": {"thread_id": "test-1"}}
+result = await graph.ainvoke({"audio_path": "samples/casual.m4a", "iteration_count": 0}, config)</pre>
+      <p><code>print(graph.get_graph().draw_mermaid())</code> 출력 결과를 <a href="https://mermaid.live" target="_blank" rel="noopener">mermaid.live</a>에서 확인하세요.</p>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">3-3</span> 워크플로우 엔진 어댑터 구현 <span class="path-pill">langgraph/engine.py</span> <span class="hl">아키텍처 반영</span></h3>
+      <p><code>voicemail/domain/service/workflow_service.py</code>의 <b>Protocol을 실제로 구현</b>하는 클래스(<code>VoiceMailWorkflowEngine</code>)입니다. LangGraph의 <code>ainvoke</code>, <code>aget_state</code>, <code>aget_state_history</code> 호출을 이 파일에 전부 가둡니다.</p>
+      <details class="hl-details"><summary>힌트: <code>VoiceMailWorkflowEngine</code> 구조</summary>
+<pre>class VoiceMailWorkflowEngine:
+    def __init__(self, compiled_graph):
+        self._graph = compiled_graph
+
+    async def process(self, audio_path: str, thread_id: str) -&gt; dict:
+        config = {"configurable": {"thread_id": thread_id}}
+        return await self._graph.ainvoke(
+            {"audio_path": audio_path, "iteration_count": 0},
+            config=config,
+        )
+
+    async def get_history(self, thread_id: str) -&gt; dict | None:
+        config = {"configurable": {"thread_id": thread_id}}
+        latest = await self._graph.aget_state(config)
+        if not latest or not latest.values:
+            return None
+        snapshots = []
+        async for snap in self._graph.aget_state_history(config):
+            snapshots.append({
+                "values": snap.values,
+                "next": list(snap.next),
+                "metadata": snap.metadata,
+                "created_at": snap.created_at,
+            })
+        snapshots.reverse()  # 시간순 정렬
+        return {"final_state": latest.values, "history": snapshots}</pre>
+      </details>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 3 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c3a"><label for="c3a"><code>route_after_critique</code> 단위 테스트 4개가 통과한다</label></li>
+        <li><input type="checkbox" id="c3b"><label for="c3b">mermaid 그림에 <code>critique_draft ↔ refine_draft</code> 루프가 정확히 보인다</label></li>
+        <li><input type="checkbox" id="c3c"><label for="c3c"><code>casual</code> 음성에서 보완이 1~2회 실행되고, 어떤 경우에도 2회를 넘지 않는다</label></li>
+        <li><input type="checkbox" id="c3d"><label for="c3d"><code>VoiceMailWorkflowEngine</code>이 <code>process</code>와 <code>get_history</code>를 제공한다</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ STEP 4 ============ -->
+  <section id="s4" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 4</span>
+      <h2>Application · Presentation · Wiring · 실행 진입점</h2>
+      <p class="goal">유스케이스, REST API·Jinja2 화면, DIP 의존성 조립(<code>wiring</code>), FastAPI Lifespan을 연결해 서버를 완성합니다.</p>
+    </div>
+
+    <div class="subcard" id="s4-1">
+      <h3><span class="sub-num">4-1</span> 순수 유스케이스 서비스 <span class="path-pill">voicemail/application/service.py</span> <span class="hl">아키텍처 반영</span></h3>
+      <ul>
+        <li><code>VoiceMailWorkflowService</code>(Protocol)만 생성자로 주입받습니다 (<b>LangGraph·Postgres import 금지</b>).</li>
+        <li><code>process_voicemail(audio_path, thread_id)</code>: 파일 존재 여부를 확인해 없으면 <code>NotFoundError</code>(404)를 발생시키고, 있으면 <code>await self._workflow.process(...)</code> 호출.</li>
+        <li><code>get_voicemail_history(thread_id)</code>: 결과가 <code>None</code>이면 <code>NotFoundError</code>(404) 발생.</li>
+      </ul>
+    </div>
+
+    <div class="subcard" id="s4-2">
+      <h3><span class="sub-num">4-2</span> Presentation 계층 (REST API + Jinja2) <span class="path-pill">voicemail/presentation/</span></h3>
+      <table>
+        <tr><th>파일</th><th>역할</th></tr>
+        <tr><td><code>schemas.py</code></td><td><code>ProcessRequest(audio_path, thread_id)</code>, <code>ProcessResponse</code>, <code>HistoryResponse</code> DTO</td></tr>
+        <tr><td><code>dependencies.py</code></td><td><span class="hl"><code>def get_voicemail_service() -&gt; VoiceMailApplicationService: raise NotImplementedError</code> (DIP 플레이스홀더)</span></td></tr>
+        <tr><td><code>routers/v1/router.py</code></td><td><code>POST /v1/voice-mail/process</code>, <code>GET /v1/voice-mail/{thread_id}/history</code> (<code>APIResponse</code>로 반환)</td></tr>
+        <tr><td><code>routers/ui_router.py</code></td><td><span class="hl"><code>GET /</code> (<code>templates/index.html</code> 렌더링), <code>POST /ui/process</code> (<code>UploadFile</code>을 <code>samples/</code>에 저장 후 서비스 호출 — JSON API 스펙과 분리)</span></td></tr>
+      </table>
+      <ul>
+        <li>템플릿 경로는 <code>Path(__file__).resolve().parent.parent / "templates"</code>처럼 파일 기준으로 잡아 실행 경로 변화에도 안전하게 만듭니다.</li>
+      </ul>
+    </div>
+
+    <div class="subcard" id="s4-3">
+      <h3><span class="sub-num">4-3</span> 의존성 조립 계층 (DIP) <span class="path-pill">wiring/</span> <span class="hl">아키텍처 반영</span></h3>
+      <ul>
+        <li><code>wiring/init.py</code>: FastAPI <code>lifespan</code> 안에서 <code>create_db_pool()</code> 열기 → <code>await create_checkpointer(pool)</code>(<code>setup()</code> 포함) → <code>create_chat_model()</code> → <code>wire_voicemail(app, model, checkpointer)</code> 호출 → <code>yield</code>.</li>
+        <li><code>wiring/voicemail.py</code>: 노드 → 그래프 컴파일 → <code>VoiceMailWorkflowEngine</code> → <code>VoiceMailApplicationService</code> 생성 후, <code>app.dependency_overrides[get_voicemail_service] = lambda: app_service</code>로 주입.</li>
+      </ul>
+      <details class="hl-details"><summary>힌트: <code>wiring/init.py</code> &amp; <code>wiring/voicemail.py</code> 뼈대</summary>
+<pre># wiring/voicemail.py
+from fastapi import FastAPI
+from my_agent_practice.voicemail.application.service import VoiceMailApplicationService
+from my_agent_practice.voicemail.infrastructure.langgraph.engine import VoiceMailWorkflowEngine
+from my_agent_practice.voicemail.infrastructure.langgraph.nodes import VoiceMailNodes
+from my_agent_practice.voicemail.infrastructure.langgraph.workflow import build_voicemail_graph
+from my_agent_practice.voicemail.presentation.dependencies import get_voicemail_service
+
+def wire_voicemail(app: FastAPI, model, checkpointer) -&gt; None:
+    nodes = VoiceMailNodes(model=model)
+    compiled = build_voicemail_graph(nodes).compile(checkpointer=checkpointer)
+    engine = VoiceMailWorkflowEngine(compiled)
+    service = VoiceMailApplicationService(workflow=engine)
+    app.dependency_overrides[get_voicemail_service] = lambda: service</pre>
+<pre># wiring/init.py
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from my_agent_practice.shared.infra.database import create_checkpointer, create_db_pool
+from my_agent_practice.shared.infra.llm import create_chat_model
+from my_agent_practice.wiring.voicemail import wire_voicemail
+
+@asynccontextmanager
+async def app_lifespan(app: FastAPI):
+    async with create_db_pool() as pool:
+        checkpointer = await create_checkpointer(pool)
+        model = create_chat_model()
+        wire_voicemail(app, model=model, checkpointer=checkpointer)
+        yield</pre>
+      </details>
+    </div>
+
+    <div class="subcard" id="s4-4">
+      <h3><span class="sub-num">4-4</span> 엔트리포인트 &amp; Windows 실행 스크립트 <span class="path-pill">main.py · run.py</span></h3>
+      <ul>
+        <li><code>main.py</code>: <code>app = FastAPI(lifespan=app_lifespan)</code> 생성 → 전역 예외 핸들러 등록 → <code>v1/router.py</code> 및 <code>ui_router.py</code> include.</li>
+      </ul>
+      <div class="callout warn"><strong>Windows에서 꼭 알아야 할 함정 (<code>run.py</code>)</strong>
+      <code>psycopg</code> 비동기 풀은 Windows 기본 이벤트 루프(<code>ProactorEventLoop</code>)에서 동작하지 않습니다. <code>uvicorn</code> 직접 실행 대신 아래 <code>run.py</code>로 서버를 띄우세요.
+<pre># src/my_agent_practice/run.py
+import asyncio
+import uvicorn
+<span class="hl-code">from my_agent_practice.main import app</span>
+
+def main():
+    config = uvicorn.Config(app, host="127.0.0.1", port=8000)
+    server = uvicorn.Server(config)
+    asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
+
+if __name__ == "__main__":
+    main()</pre>
+      실행: <code>uv run python -m my_agent_practice.run</code></div>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 4 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c4a"><label for="c4a">서버 기동 시 Postgres <code>voicetoemail</code> DB에 <code>checkpoints</code> 테이블이 자동 생성된다</label></li>
+        <li><input type="checkbox" id="c4b"><label for="c4b"><code>http://127.0.0.1:8000/docs</code>에서 두 REST 엔드포인트가 보이고 <code>NotImplementedError</code> 없이 실행된다</label></li>
+        <li><input type="checkbox" id="c4c"><label for="c4c">POST 실행 후 서버를 껐다 켜도 GET history로 결과가 시간순 조회된다</label></li>
+        <li><input type="checkbox" id="c4d"><label for="c4d">브라우저(<code>http://127.0.0.1:8000/</code>) Jinja2 화면에서 실행하고 결과를 볼 수 있다</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ STEP 5 ============ -->
+  <section id="s5" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">Step 5</span>
+      <h2>통합 테스트 &amp; 마무리</h2>
+      <p class="goal">세 가지 음성 시나리오로 모든 분기와 PostgreSQL 영속성을 직접 검증합니다.</p>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">5-1</span> API 호출 테스트</h3>
+      <p>가장 쉬운 방법은 <code>http://127.0.0.1:8000/docs</code>의 Swagger UI("Try it out")를 쓰는 것입니다. 터미널에서는 아래 명령을 실행하세요.</p>
+<pre># PowerShell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/voice-mail/process -ContentType "application/json" -Body '{"audio_path": "samples/known.m4a", "thread_id": "t-known"}'
+
+Invoke-RestMethod http://127.0.0.1:8000/v1/voice-mail/t-known/history | ConvertTo-Json -Depth 10</pre>
+<pre># Git Bash
+curl -X POST http://127.0.0.1:8000/v1/voice-mail/process \
+  -H "Content-Type: application/json" \
+  -d '{"audio_path": "samples/known.m4a", "thread_id": "t-known"}'</pre>
+    </div>
+
+    <div class="subcard">
+      <h3><span class="sub-num">5-2</span> 시나리오별 기대 결과 &amp; DB 확인</h3>
+      <table>
+        <tr><th>시나리오</th><th>기대 결과</th></tr>
+        <tr><td><code>known</code></td><td><code>contact_action = matched</code>, 주소록의 이메일로 바인딩, 대부분 반복 0회로 통과</td></tr>
+        <tr><td><code>new_contact</code></td><td><code>contact_action = registered</code>, history의 최종 주소록에 박지현 추가됨</td></tr>
+        <tr><td><code>casual</code></td><td>첫 점수 3점 이하 → refine 1~2회 → <code>iteration_count ≤ 2</code>로 발송</td></tr>
+      </table>
+<pre>-- DB에서 직접 확인
+<span class="hl-code">docker exec -it voicemail-postgres psql -U postgres -d voicetoemail</span>
+\dt
+select thread_id, count(*) from checkpoints group by thread_id;</pre>
+    </div>
+
+    <div class="subcard">
+      <h3>더 해 볼 만한 것 (선택 확장)</h3>
+      <ul>
+        <li><code>voicemail/infrastructure/postgres/</code>에 별도 주소록 리포지토리(Adapter)를 추가해 여러 thread가 주소록을 공유하게 만들기</li>
+        <li>발송 직전에 <code>interrupt()</code>로 사람 승인 단계(Human-in-the-loop) 추가하기</li>
+        <li><code>pytest</code>로 <code>domain/contacts.py</code>, <code>route_after_critique</code>, <code>VoiceMailApplicationService</code>(Mock Protocol 주입) 단위 테스트 작성하기</li>
+        <li><code>shared/infra/observability.py</code>를 추가해 Langfuse/LangSmith 트레이싱 붙이기</li>
+      </ul>
+    </div>
+
+    <div class="check-box">
+      <div class="check-head"><span>Step 5 완료 체크</span><span class="step-count"></span></div>
+      <ul class="check">
+        <li><input type="checkbox" id="c5a"><label for="c5a">세 시나리오 모두 기대 결과대로 나왔다</label></li>
+        <li><input type="checkbox" id="c5b"><label for="c5b">README에 아키텍처와 실행 방법(docker compose up → .env → run.py)을 정리했다</label></li>
+        <li><input type="checkbox" id="c5c"><label for="c5c">첫 커밋을 했다 (<code>.env</code>가 포함되지 않았는지 확인)</label></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ TROUBLE ============ -->
+  <section id="trouble" class="step-panel">
+    <div class="step-head">
+      <span class="step-tag">문제 해결</span>
+      <h2>자주 만나는 오류 모음</h2>
+      <p class="goal">막히는 오류가 나오면 증상별로 바로 찾아 해결하세요.</p>
+    </div>
+
+    <table>
+      <tr><th>증상</th><th>원인과 해결</th></tr>
+      <tr><td><code>Psycopg cannot use the 'ProactorEventLoop'</code></td><td>Windows 이벤트 루프 문제. Step 4의 <code>run.py</code> 방식이나 <code>loop_factory=asyncio.SelectorEventLoop</code>를 쓰세요.</td></tr>
+      <tr><td><span class="hl"><code>NotImplementedError</code> (API 호출 시)</span></td><td><span class="hl"><code>presentation/dependencies.py</code>의 플레이스홀더가 <code>wiring/voicemail.py</code>에서 <code>dependency_overrides</code>로 교체되지 않았습니다. <code>main.py</code>에 <code>lifespan=app_lifespan</code>이 연결됐는지 확인하세요.</span></td></tr>
+      <tr><td><span class="hl"><code>API_KEY_INVALID</code></span></td><td><span class="hl"><code>GEMINI_API_KEY</code>가 <code>AQ.</code>(Vertex AI) 키인지 확인하세요. Vertex AI 키라면 <code>.env</code>에 <code>GOOGLE_GENAI_USE_VERTEXAI=true</code>를 추가하거나 AI Studio에서 <code>AIza...</code> 키를 발급하세요.</span></td></tr>
+      <tr><td>모델 404 / not found</td><td><code>LLM_MODEL</code> 이름이 AI Studio의 실제 모델 ID와 다릅니다. AI Studio 모델 목록에서 정확한 이름을 복사하세요.</td></tr>
+      <tr><td>429 / RESOURCE_EXHAUSTED</td><td>무료 쿼터 초과. 잠시 기다리거나 짧은 음성 하나로 반복 테스트하세요.</td></tr>
+      <tr><td>Postgres 연결 거부</td><td>Docker Desktop 실행 여부, <code>docker compose ps</code>, <code>.env</code>의 <code>DATABASE_URL</code> 계정/DB명(<code>postgres/voicetoemail</code>)을 확인하세요.</td></tr>
+      <tr><td>구조화 출력 결과가 None</td><td><code>entities.py</code> 필드 <code>Field(description=...)</code>를 구체적으로 쓰고, 선택 필드는 <code>str | None</code>으로 두세요.</td></tr>
+      <tr><td>루프가 끝나지 않음</td><td><code>refine_draft</code>가 <code>iteration_count</code>를 1 올려 반환하는지, 라우팅 조건이 <code>or</code>인지 확인하세요.</td></tr>
+    </table>
+  </section>
+</main>
+
+<script>
+(function(){
+  var panels = Array.prototype.slice.call(document.querySelectorAll("section.step-panel"));
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".step-tab"));
+  var currentIndex = 0;
+
+  // 각 섹션 하단에 이전/다음 버튼 자동 삽입
+  panels.forEach(function(panel, idx){
+    var nav = document.createElement("div");
+    nav.className = "step-nav";
+
+    var prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "nav-btn";
+    if(idx === 0){
+      prevBtn.textContent = "← 이전 단계";
+      prevBtn.disabled = true;
+    } else {
+      prevBtn.textContent = "← " + tabs[idx - 1].textContent.replace(/^[\d?]/, "").trim();
+      prevBtn.addEventListener("click", function(){ goTo(idx - 1); });
+    }
+
+    var nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "nav-btn primary";
+    if(idx === panels.length - 1){
+      nextBtn.textContent = "처음으로 돌아가기";
+      nextBtn.addEventListener("click", function(){ goTo(0); });
+    } else {
+      nextBtn.textContent = tabs[idx + 1].textContent.replace(/^[\d?]/, "").trim() + " →";
+      nextBtn.addEventListener("click", function(){ goTo(idx + 1); });
+    }
+
+    nav.appendChild(prevBtn);
+    nav.appendChild(nextBtn);
+    panel.appendChild(nav);
+  });
+
+  function goTo(idx, skipScroll){
+    if(idx < 0 || idx >= panels.length) return;
+    currentIndex = idx;
+    panels.forEach(function(p, i){ p.classList.toggle("active", i === idx); });
+    tabs.forEach(function(t, i){ t.classList.toggle("active", i === idx); });
+    try{ localStorage.setItem("voicemail-guide-step", String(idx)); }catch(e){}
+    if(tabs[idx] && tabs[idx].scrollIntoView){
+      tabs[idx].scrollIntoView({behavior:"smooth", inline:"center", block:"nearest"});
+    }
+    if(!skipScroll){
+      if(document.body.classList.contains("mode-all")){
+        panels[idx].scrollIntoView({behavior:"smooth", block:"start"});
+      } else {
+        window.scrollTo({top:0, behavior:"smooth"});
+      }
+    }
+  }
+
+  tabs.forEach(function(tab, idx){
+    tab.addEventListener("click", function(){ goTo(idx); });
+  });
+
+  // 보기 모드 전환 (단계별 흐름 vs 전체 보기)
+  var btnFlow = document.getElementById("btnFlow");
+  var btnAll = document.getElementById("btnAll");
+  function setMode(mode){
+    var isAll = (mode === "all");
+    document.body.classList.toggle("mode-all", isAll);
+    document.body.classList.toggle("mode-flow", !isAll);
+    btnFlow.classList.toggle("active", !isAll);
+    btnAll.classList.toggle("active", isAll);
+    try{ localStorage.setItem("voicemail-guide-mode", mode); }catch(e){}
+  }
+  btnFlow.addEventListener("click", function(){ setMode("flow"); goTo(currentIndex); });
+  btnAll.addEventListener("click", function(){ setMode("all"); });
+
+  // 초기 단계 & 모드 복원
+  try{
+    var savedMode = localStorage.getItem("voicemail-guide-mode");
+    if(savedMode === "all" || savedMode === "flow") setMode(savedMode);
+    var savedStep = parseInt(localStorage.getItem("voicemail-guide-step") || "0", 10);
+    if(!isNaN(savedStep) && savedStep >= 0 && savedStep < panels.length) goTo(savedStep, true);
+  }catch(e){}
+
+  // 코드 복사 버튼
+  document.querySelectorAll("pre").forEach(function(pre){
+    var b = document.createElement("button");
+    b.className = "copy"; b.type = "button"; b.textContent = "복사";
+    b.addEventListener("click", function(){
+      var text = pre.innerText.replace(/복사(됨)?$/, "").trimEnd();
+      if(navigator.clipboard){
+        navigator.clipboard.writeText(text).then(function(){
+          b.textContent = "복사됨";
+          setTimeout(function(){ b.textContent = "복사"; }, 1200);
+        }).catch(function(){});
+      }
+    });
+    pre.appendChild(b);
+  });
+
+  // 체크리스트 저장 + 전체/단계별 진행률 반영
+  var KEY = "voicemail-guide-checks";
+  var saved = {};
+  try{ saved = JSON.parse(localStorage.getItem(KEY) || "{}"); }catch(e){ saved = {}; }
+  var allBoxes = Array.prototype.slice.call(document.querySelectorAll(".check input"));
+
+  function updateProgress(){
+    var done = allBoxes.filter(function(b){ return b.checked; }).length;
+    var pct = allBoxes.length ? Math.round(done / allBoxes.length * 100) : 0;
+    document.getElementById("pct").textContent = pct + "%";
+    document.getElementById("barfill").style.width = pct + "%";
+
+    panels.forEach(function(panel, idx){
+      var boxes = Array.prototype.slice.call(panel.querySelectorAll(".check input"));
+      var counter = panel.querySelector(".step-count");
+      if(boxes.length > 0){
+        var stepDone = boxes.filter(function(b){ return b.checked; }).length;
+        if(counter) counter.textContent = stepDone + " / " + boxes.length + " 완료";
+        var allDone = (stepDone === boxes.length);
+        tabs[idx].classList.toggle("done", allDone);
+        var badge = tabs[idx].querySelector(".badge");
+        if(badge) badge.textContent = allDone ? "✓" : String(idx);
+      }
+    });
+  }
+
+  allBoxes.forEach(function(b){
+    b.checked = !!saved[b.id];
+    b.addEventListener("change", function(){
+      saved[b.id] = b.checked;
+      try{ localStorage.setItem(KEY, JSON.stringify(saved)); }catch(e){}
+      updateProgress();
+    });
+  });
+  updateProgress();
+
+  // 테마 전환
+  var root = document.documentElement;
+  try{ var t = localStorage.getItem("voicemail-guide-theme"); if(t) root.setAttribute("data-theme", t); }catch(e){}
+  document.getElementById("themeBtn").addEventListener("click", function(){
+    var cur = root.getAttribute("data-theme");
+    if(!cur){ cur = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }
+    var next = cur === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try{ localStorage.setItem("voicemail-guide-theme", next); }catch(e){}
+  });
+})();
+</script>
+</body>
+</html>
