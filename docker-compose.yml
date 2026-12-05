@@ -1,0 +1,15 @@
+services :
+  postgres :
+    image : postgres:17                    # PostgreSQL 17 공식 이미지 사용
+    container_name : voicemail-postgres    # 컨테이너 별명
+    environment :
+      POSTGRES_USER : ${POSTGRES_USER}
+      POSTGRES_PASSWORD : ${POSTGRES_PASSWORD}
+      POSTGRES_DB : ${POSTGRES_DB}
+    ports:
+      - "5433:5432"   # 내 PC 5433번 문 ↔ 컨테이너 안쪽 5432번 문
+    volumes :
+      - pgdata:/var/lib/postgresql/data   # 컨테이너를 껐다 켜도 DB 데이터 유지
+
+volumes :
+  pgdata:
