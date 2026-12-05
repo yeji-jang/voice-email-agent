@@ -25,7 +25,7 @@ class Settings :
     # PostgreSQL 접속 정보
     DATABASE_URL : str = os.getenv(
         "DATABASE_URL",
-        "postgresql://postgres:postgres@localhost:5432/voicetoemail",
+        "postgresql://postgres:postgres@localhost:5433/voicetoemail",
     )
 
     # 로깅 설정
